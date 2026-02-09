@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liquid Glass Bubble — Работает как раньше (html2canvas + фиксы)</title>
+    <style>
+        body { 
+            margin: 0; 
+            font-family: sans-serif; 
+            background: url('background.jpg') center/cover no-repeat fixed; 
+            min-height: 100vh;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .page { 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            background: rgba(255,255,255,0.8); 
+            padding: 20px; 
+            border-radius: 10px; 
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+        }
+        .controls { 
+            margin: 20px 0; 
+            background: white; 
+            padding: 15px; 
+            border-radius: 10px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); 
+        }
+        label { 
+            display: block; 
+            margin: 10px 0; 
+        }
+        input[type="range"] { 
+            width: 300px; 
+        }
+        .content { 
+            position: relative; 
+            z-index: 2; 
+            padding: 20px; 
+            color: white; 
+            text-shadow: 1px 1px 2px black;
+        }
+        .examples {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin: 30px 0;
+        }
+        .overlay-icon {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 80px;
+            pointer-events: none;
+            z-index: 3;
+        }
+    </style>
+</head>
+<body>
+    <div class="page">
+        <h1>Жидкое стекло — работает как в рабочей версии!</h1>
+        <p>Взято из твоей рабочей версии: 
+            - **html2canvas** для захвата (crop под пузырём, 1:1 масштаб). 
+            - Преломление по краям (фон сзади искажается, контент сверху чистый). 
+            - Фикс: hidden пузырёк при захвате (visibility hidden → no self-capture). 
+            - Throttle recapture на drag/scroll (60ms). 
+            - Pointer events для drag. 
+            - Кнопка refresh. Иконки/текст сверху.</p>
+        
+        <div class="controls">
+            <h3>Контролы</h3>
+            <label>Strength: <span id="strengthVal">285</span>
+                <input type="range" id="strength" min="0" max="1000" value="285">
+            </label>
+            <label>Direction: <span id="directionVal">-0.25</span>
+                <input type="range" id="direction" min="-1" max="1" step="0.01" value="-0.25">
+            </label>
+            <label>Edge Width: <span id="edgeWidthVal">0.25</span>
+                <input type="range" id="edgeWidth" min="0" max="0.5" step="0.01" value="0.25">
+            </label>
+            <label>Chroma: <span id="chromaVal">0.4</span>
+                <input type="range" id="chroma" min="0" max="1" step="0.01" value="0.4">
+            </label>
+            <label>Darkness: <span id="darknessVal">0.2</span>
+                <input type="range" id="darkness" min="0" max="0.8" step="0.01" value="0.2">
+            </label>
+            <button id="refreshAll">Обновить все фоны</button>
+        </div>
+
+        <div class="examples">
+            <glass-bubble 
+                strength="285"
+                direction="-0.25"
+                edge-width="0.25"
+                darkness="0.3"
+                chroma="0.4"
+                size-x="0.8"
+                size-y="0.6"
+                corner="0.5"
+                tint="#00ff0033"
+                style="width: 400px; height: 200px;">
+                <div class="content" style="text-align: center; font-size: 24px;">
+                    <p>Текст внутри</p>
+                    <p style="background: rgba(0,0,255,0.5); padding: 10px; border-radius: 10px;">Синий блок</p>
+                </div>
+                <div class="overlay-icon">⭐</div>
+            </glass-bubble>
+
+            <glass-bubble 
+                draggable="true"
+                strength="500"
+                direction="-0.4"
+                edge-width="0.3"
+                darkness="0.1"
+                chroma="0.7"
+                size-x="0.5"
+                size-y="0.5"
+                corner="0.5"
+                tint="#ff000066"
+                style="width: 300px; height: 300px; border-radius: 50%;">
+                <div class="content" style="text-align: center;">
+                    <h3>Круглый</h3>
+                    <p>Тяни — преломление в реал-тайм!</p>
+                </div>
+                <div class="overlay-icon">🚀</div>
+            </glass-bubble>
+
+            <glass-bubble 
+                strength="400"
+                darkness="0.4"
+                chroma="0.5"
+                size-x="0.9"
+                size-y="0.9"
+                corner="0.2"
+                style="width: 150px; height: 150px;">
+                <div class="content" style="font-size: 48px; text-align: center;">🔥</div>
+            </glass-bubble>
+        </div>
+
+        <p>Текст страницы. Преломление от реального фона сзади (background.jpg или body). Клик "Обновить" если не сразу видно.</p>
+        <img src="background.jpg" alt="Фото сзади" style="width: 100%; margin-top: 20px; opacity: 0.8;">
+    </div>
+
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script>
+        class GlassBubble extends HTMLElement {
+            constructor() {
+                super();
+                this.attachShadow({ mode: 'open' });
+
+                this.canvas = document.createElement('canvas');
+                this.canvas.style.position = 'absolute';
+                this.canvas.style.top = '0';
+                this.canvas.style.left = '0';
+                this.canvas.style.width = '100%';
+                this.canvas.style.height = '100%';
+                this.canvas.style.pointerEvents = 'none';
+
+                const style = document.createElement('style');
+                style.textContent = `
+                    :host { 
+                        display: block; 
+                        position: relative; 
+                        overflow: hidden;
+                        background: transparent;
+                    }
+                    ::slotted(*) { 
+                        position: relative; 
+                        z-index: 2; 
+                    }
+                `;
+
+                const slot = document.createElement('slot');
+                this.shadowRoot.append(style, this.canvas, slot);
+
+                this.params = {
+                    strength: 285.0,
+                    direction: -0.25,
+                    edge_width: 0.25,
+                    darkness: 0.2,
+                    chroma_strength: 0.4,
+                    square_size: [0.8, 0.8],
+                    corner_radius: 0.5,
+                    tint: [0,0,0,0]
+                };
+                this.center = [0.5, 0.5];
+                this.draggable = this.hasAttribute('draggable');
+                this.throttleMs = 60;
+                this.lastCaptureTime = 0;
+                this.hiddenElements = new Set();
+            }
+
+            static get observedAttributes() {
+                return ['strength', 'direction', 'edge-width', 'darkness', 'chroma', 'size-x', 'size-y', 'corner', 'tint', 'draggable'];
+            }
+
+            attributeChangedCallback(name, oldValue, newValue) {
+                if (oldValue !== newValue) {
+                    this.updateParam(name, newValue);
+                    if (this.gl) this.render();
+                }
+            }
+
+            connectedCallback() {
+                this.updateAttributesFromHTML();
+                this.parseTint();
+                this.initWebGL();
+                this.setupEvents();
+                this.updateCanvasSize();
+                setTimeout(() => this.captureBackground(), 500); // init after load
+                this.renderLoop();
+            }
+
+            updateAttributesFromHTML() {
+                ['strength', 'direction', 'edge-width', 'darkness', 'chroma', 'size-x', 'size-y', 'corner', 'tint'].forEach(attr => {
+                    if (this.hasAttribute(attr)) this.updateParam(attr, this.getAttribute(attr));
+                });
+            }
+
+            parseTint() {
+                if (this.hasAttribute('tint')) {
+                    let hex = this.getAttribute('tint').replace('#', '');
+                    if (hex.length === 6) hex += '33';
+                    const r = parseInt(hex.slice(0,2),16)/255;
+                    const g = parseInt(hex.slice(2,4),16)/255;
+                    const b = parseInt(hex.slice(4,6),16)/255;
+                    const a = parseInt(hex.slice(6,8),16)/255 || 0.2;
+                    this.params.tint = [r,g,b,a];
+                }
+            }
+
+            updateParam(name, value) {
+                if (name === 'tint') {
+                    this.parseTint();
+                    return;
+                }
+                value = parseFloat(value);
+                if (isNaN(value)) return;
+                switch (name) {
+                    case 'size-x': this.params.square_size[0] = value; break;
+                    case 'size-y': this.params.square_size[1] = value; break;
+                    case 'edge-width': this.params.edge_width = value; break;
+                    default: 
+                        const key = name.replace(/-/g, '_');
+                        if (key in this.params) this.params[key] = value;
+                }
+            }
+
+            initWebGL() {
+                this.gl = this.canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false });
+                if (!this.gl) {
+                    this.shadowRoot.innerHTML += '<p>WebGL2 не поддерживается</p>';
+                    return;
+                }
+
+                this.bgCanvas = document.createElement('canvas');
+                this.bgCtx = this.bgCanvas.getContext('2d');
+
+                const vsSource = `#version 300 es
+                    in vec2 aPos;
+                    in vec2 aUV;
+                    out vec2 vUV;
+                    void main() {
+                        gl_Position = vec4(aPos, 0.0, 1.0);
+                        vUV = aUV;
+                    }
+                `;
+
+                const fsSource = `#version 300 es
+                    precision highp float;
+                    in vec2 vUV;
+                    out vec4 fragColor;
+                    uniform sampler2D bgTex;
+                    uniform vec2 resolution;
+                    uniform vec2 center;
+                    uniform float strength;
+                    uniform float direction;
+                    uniform float edge_width;
+                    uniform float darkness;
+                    uniform float chroma_strength;
+                    uniform vec2 square_size;
+                    uniform float corner_radius;
+                    uniform vec4 tint;
+
+                    float sdf(vec2 pos, vec2 half_size, float r) {
+                        vec2 d = abs(pos - resolution * center) - half_size + vec2(r);
+                        return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+                    }
+
+                    void main() {
+                        vec2 pos = vUV * resolution;
+                        vec2 half_size = resolution * square_size * 0.5;
+                        float dist = sdf(pos, half_size, corner_radius * min(half_size.x, half_size.y));
+                        float mask = 1.0 - smoothstep(-1.0, 0.0, dist);
+
+                        if (mask < 0.01) {
+                            fragColor = vec4(0.0);
+                            return;
+                        }
+
+                        vec3 color = texture(bgTex, vUV).rgb;
+                        float edge = abs(dist) / max(resolution.x, resolution.y);
+                        float refract = 1.0 - smoothstep(0.0, edge_width, edge);
+
+                        vec2 offset = normalize(pos - resolution * center) * refract * strength * direction / resolution;
+                        vec2 uv = clamp(vUV + offset, 0.0, 1.0);
+
+                        float ch = chroma_strength * 8.0 / resolution.x;
+                        vec3 chColor = vec3(
+                            texture(bgTex, uv + vec2(ch, 0.0)).r,
+                            texture(bgTex, uv).g,
+                            texture(bgTex, uv - vec2(ch, 0.0)).b
+                        );
+
+                        color = mix(color, chColor, refract);
+                        color = mix(color, tint.rgb, tint.a) * (1.0 - darkness);
+
+                        fragColor = vec4(color, mask);
+                    }
+                `;
+
+                this.program = this.createProgram(vsSource, fsSource);
+                this.gl.useProgram(this.program);
+                this.setupQuad();
+                this.setupUniforms();
+            }
+
+            createProgram(vs, fs) {
+                const gl = this.gl;
+                const v = this.createShader(gl.VERTEX_SHADER, vs);
+                const f = this.createShader(gl.FRAGMENT_SHADER, fs);
+                const p = gl.createProgram();
+                gl.attachShader(p, v);
+                gl.attachShader(p, f);
+                gl.linkProgram(p);
+                return p;
+            }
+
+            createShader(type, source) {
+                const gl = this.gl;
+                const s = gl.createShader(type);
+                gl.shaderSource(s, source);
+                gl.compileShader(s);
+                if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+                    console.error(gl.getShaderInfoLog(s));
+                    return null;
+                }
+                return s;
+            }
+
+            setupQuad() {
+                const gl = this.gl;
+                const data = new Float32Array([-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1]);
+                const buf = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+                gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+                gl.enableVertexAttribArray(0);
+                gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+                gl.enableVertexAttribArray(1);
+                gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
+            }
+
+            setupUniforms() {
+                const gl = this.gl;
+                this.u = {
+                    res: gl.getUniformLocation(this.program, 'resolution'),
+                    center: gl.getUniformLocation(this.program, 'center'),
+                    tex: gl.getUniformLocation(this.program, 'bgTex'),
+                    strength: gl.getUniformLocation(this.program, 'strength'),
+                    direction: gl.getUniformLocation(this.program, 'direction'),
+                    edge_width: gl.getUniformLocation(this.program, 'edge_width'),
+                    darkness: gl.getUniformLocation(this.program, 'darkness'),
+                    chroma: gl.getUniformLocation(this.program, 'chroma_strength'),
+                    size: gl.getUniformLocation(this.program, 'square_size'),
+                    corner: gl.getUniformLocation(this.program, 'corner_radius'),
+                    tint: gl.getUniformLocation(this.program, 'tint')
+                };
+            }
+
+            updateCanvasSize() {
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = this.offsetWidth * dpr;
+                this.canvas.height = this.offsetHeight * dpr;
+                this.canvas.style.width = '100%';
+                this.canvas.style.height = '100%';
+            }
+
+            async captureBackground(force = false) {
+                if (!this.isConnected || !this.gl) return;
+                const now = Date.now();
+                if (!force && now - this.lastCaptureTime < this.throttleMs) return;
+                this.lastCaptureTime = now;
+
+                const rect = this.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+
+                // Hidden для чистого захвата
+                this.style.visibility = 'hidden';
+                this.hiddenElements.clear();
+                this.shadowRoot.querySelectorAll('slot *').forEach(el => {
+                    this.hiddenElements.add(el);
+                    el.style.visibility = 'hidden';
+                });
+
+                try {
+                    const full = await html2canvas(document.body, {
+                        scale: dpr,
+                        useCORS: true,
+                        allowTaint: true,
+                        backgroundColor: null,
+                        logging: false
+                    });
+
+                    this.bgCanvas.width = rect.width * dpr;
+                    this.bgCanvas.height = rect.height * dpr;
+                    this.bgCtx.clearRect(0, 0, this.bgCanvas.width, this.bgCanvas.height);
+                    this.bgCtx.drawImage(
+                        full,
+                        rect.left * dpr, rect.top * dpr,
+                        this.bgCanvas.width, this.bgCanvas.height,
+                        0, 0, this.bgCanvas.width, this.bgCanvas.height
+                    );
+
+                    this.uploadTexture();
+                } catch (e) {
+                    console.error('html2canvas error:', e);
+                } finally {
+                    // Restore
+                    this.style.visibility = '';
+                    this.hiddenElements.forEach(el => el.style.visibility = '');
+                }
+                this.render();
+            }
+
+            uploadTexture() {
+                if (!this.bgTex) this.bgTex = this.gl.createTexture();
+                this.gl.bindTexture(this.gl.TEXTURE_2D, this.bgTex);
+                this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true);
+                this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, this.bgCanvas);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
+            }
+
+            setupEvents() {
+                if (this.draggable) {
+                    let dragging = false;
+                    this.canvas.style.pointerEvents = 'auto';
+                    this.addEventListener('pointerdown', () => dragging = true);
+                    this.addEventListener('pointerup', () => dragging = false);
+                    this.addEventListener('pointermove', e => {
+                        if (dragging) {
+                            const rect = this.canvas.getBoundingClientRect();
+                            this.center = [(e.clientX - rect.left) / rect.width, 1 - (e.clientY - rect.top) / rect.height];
+                            this.captureBackground();
+                            this.render();
+                        }
+                    });
+                }
+
+                this.resizeObserver = new ResizeObserver(() => {
+                    this.updateCanvasSize();
+                    this.captureBackground(true);
+                });
+                this.resizeObserver.observe(this);
+
+                let scrollThrottle;
+                window.addEventListener('scroll', () => {
+                    clearTimeout(scrollThrottle);
+                    scrollThrottle = setTimeout(() => this.captureBackground(true), this.throttleMs);
+                }, { passive: true });
+
+                document.getElementById('refreshAll').addEventListener('click', () => {
+                    document.querySelectorAll('glass-bubble').forEach(b => b.captureBackground(true));
+                });
+            }
+
+            updateUniforms() {
+                const gl = this.gl;
+                gl.uniform2f(this.u.res, this.canvas.width, this.canvas.height);
+                gl.uniform2fv(this.u.center, this.center);
+                gl.uniform1f(this.u.strength, this.params.strength);
+                gl.uniform1f(this.u.direction, this.params.direction);
+                gl.uniform1f(this.u.edge_width, this.params.edge_width);
+                gl.uniform1f(this.u.darkness, this.params.darkness);
+                gl.uniform1f(this.u.chroma, this.params.chroma_strength);
+                gl.uniform2fv(this.u.size, this.params.square_size);
+                gl.uniform1f(this.u.corner, this.params.corner_radius);
+                gl.uniform4fv(this.u.tint, this.params.tint);
+            }
+
+            render() {
+                if (!this.gl || !this.bgTex || this.canvas.width === 0) return;
+                const gl = this.gl;
+                gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+                gl.clearColor(0, 0, 0, 0);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.enable(gl.BLEND);
+                gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
+                gl.uniform1i(this.u.tex, 0);
+
+                this.updateUniforms();
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            }
+
+            renderLoop() {
+                this.render();
+                requestAnimationFrame(() => this.renderLoop());
+            }
+
+            disconnectedCallback() {
+                if (this.resizeObserver) this.resizeObserver.unobserve(this);
+            }
+        }
+
+        customElements.define('glass-bubble', GlassBubble);
+
+        // Контролы
+        const updateVal = (id, val) => document.getElementById(id + 'Val').textContent = parseFloat(val).toFixed(2);
+
+        ['strength', 'direction', 'edgeWidth', 'chroma', 'darkness'].forEach(param => {
+            const el = document.getElementById(param);
+            if (el) {
+                el.addEventListener('input', e => {
+                    const val = e.target.value;
+                    const attr = param === 'edgeWidth' ? 'edge-width' : param;
+                    document.querySelectorAll('glass-bubble').forEach(b => b.setAttribute(attr, val));
+                    updateVal(param, val);
+                });
+            }
+        });
+
+        // Init capture
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                document.querySelectorAll('glass-bubble').forEach(b => b.captureBackground(true));
+            }, 800);
+        });
+    </script>
+</body>
+</html>
