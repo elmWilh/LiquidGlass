@@ -12,11 +12,11 @@ class GlassPanel:
         self.w, self.h = w, h
         self.radius = radius
         # Apple Style Settings
-        self.blur_mix = 0.8       # Насколько сильно размыто
-        self.chroma = 0.3         # Радуга по краям
-        self.darkness = 0.05      # Затемнение (в iOS оно минимально)
-        self.magnification = 1.8  # Эффект выпуклой линзы (зум фона)
-        self.rim_light = 0.4      # Яркость тонкого канта
+        self.blur_mix = 0.8       
+        self.chroma = 0.3         
+        self.darkness = 0.05      
+        self.magnification = 1.8  
+        self.rim_light = 0.4      
 
     def is_inside(self, mx, my, sw, sh):
         px, py = mx / sw, my / sh
@@ -161,4 +161,5 @@ class GlassRenderer:
             glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, ctypes.c_void_p(0))
             glEnableVertexAttribArray(1)
             glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, ctypes.c_void_p(8))
+
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
